@@ -7,7 +7,9 @@ import {
   type View as RNView,
 } from 'react-native';
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+import { colors } from '@/lib/colors';
+
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
 
 type ButtonProps = Omit<PressableProps, 'children'> & {
   label: string;
@@ -25,6 +27,17 @@ const VARIANT_CLASSES: Record<ButtonVariant, { container: string; label: string 
     container: 'active:bg-neutral-100 dark:active:bg-neutral-800',
     label: 'text-primary',
   },
+  destructive: {
+    container: 'bg-status-pending/10 active:opacity-80',
+    label: 'text-status-pending',
+  },
+};
+
+const SPINNER_COLOR: Record<ButtonVariant, string> = {
+  primary: '#fff',
+  secondary: colors.primary,
+  ghost: colors.primary,
+  destructive: colors.statusPending,
 };
 
 export const Button = forwardRef<RNView, ButtonProps>(
@@ -41,7 +54,7 @@ export const Button = forwardRef<RNView, ButtonProps>(
         } ${className ?? ''}`}
         {...props}>
         {loading ? (
-          <ActivityIndicator color={variant === 'primary' ? '#fff' : '#004AC6'} />
+          <ActivityIndicator color={SPINNER_COLOR[variant]} />
         ) : (
           <Text className={`text-base font-semibold ${labelClass}`}>{label}</Text>
         )}

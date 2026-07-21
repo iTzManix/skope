@@ -5,7 +5,6 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -15,12 +14,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAlertDialog, type ShowAlert } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { LocationPreviewMap } from '@/features/map/location-preview-map';
 import { CATEGORY_ICONS } from '@/features/reports/category-icons';
 import { REPORT_CATEGORIES, type ReportCategory } from '@/features/reports/constants';
+import { useCreateReport } from '@/features/reports/use-create-report';
 import { getReliabilityLevel, RELIABILITY_CONFIG } from '@/features/reports/reliability';
 import { haversineDistanceKm } from '@/features/location/distance';
 import { useCurrentLocation } from '@/features/location/use-current-location';
@@ -33,16 +34,15 @@ function formatAddress(addr: Location.LocationGeocodedAddress): string {
   return [line1, line2].filter(Boolean).join(', ') || 'Ubicación seleccionada';
 }
 
-async function pickPhoto(onPicked: (uri: string) => void) {
+async function pickPhoto(onPicked: (uri: string) => void, showAlert: ShowAlert) {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    Alert.alert('Falta el permiso de fotos', 'Habilitalo desde los ajustes del sistema.', [
+    showAlert('Falta el permiso de fotos', 'Habilitalo desde los ajustes del sistema.', [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Abrir ajustes', onPress: () => Linking.openSettings() },
     ]);
     return;
   }
-  // TODO(supabase): comprimir/resize + convertir a WebP antes de subir a Storage.
   const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7 });
   if (!result.canceled && result.assets[0]) {
     onPicked(result.assets[0].uri);
@@ -52,6 +52,8 @@ async function pickPhoto(onPicked: (uri: string) => void) {
 export default function ReportScreen() {
   const params = useLocalSearchParams<{ lat?: string; lng?: string }>();
   const { getCurrentLngLat } = useCurrentLocation();
+  const { showAlert } = useAlertDialog();
+  const createReport = useCreateReport();
 
   const [titulo, setTitulo] = useState('');
   const [category, setCategory] = useState<ReportCategory | null>(null);
@@ -236,7 +238,9 @@ export default function ReportScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Agregar foto"
                   disabled={!!uri}
-                  onPress={() => pickPhoto((newUri) => setPhotos((prev) => [...prev, newUri]))}
+                  onPress={() =>
+                    pickPhoto((newUri) => setPhotos((prev) => [...prev, newUri]), showAlert)
+                  }
                   className="aspect-square flex-1 items-center justify-center overflow-hidden rounded-2xl bg-neutral-100 dark:bg-neutral-800">
                   {uri ? (
                     <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
@@ -251,13 +255,24 @@ export default function ReportScreen() {
 
         <Button
           label="Publicar reporte"
-          onPress={() => {
-            // TODO(supabase): insertar en reportes (titulo, descripcion, categoria_id,
-            // ubicacion=reportLocation, ubicacion_reportero=userLocation). nivel_fiabilidad
-            // y distancia_reportero_m los calcula el trigger de la base, no hace falta mandarlos.
-            // + subir fotos a Storage y guardar fotos_urls.
+          loading={createReport.isPending}
+          onPress={async () => {
+            if (!category || !reportLocation) return;
+            try {
+              await createReport.mutateAsync({
+                titulo: titulo.trim(),
+                descripcion: description.trim(),
+                categoria: category,
+                ubicacion: reportLocation,
+                ubicacionReportero: userLocation,
+                fotos: photos,
+              });
+              router.back();
+            } catch (error: any) {
+              showAlert('No se pudo publicar el reporte', error?.message ?? 'Intentá de nuevo.');
+            }
           }}
-          disabled={!canSubmit}
+          disabled={!canSubmit || createReport.isPending}
         />
       </ScrollView>
     </SafeAreaView>

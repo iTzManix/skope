@@ -2,12 +2,14 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAlertDialog } from '@/components/ui/alert-dialog';
 import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/tab-bar';
+import { useAuth } from '@/features/auth/auth-provider';
 import {
   getStoredThemePreference,
   setStoredThemePreference,
@@ -106,16 +108,16 @@ function ThemePicker() {
   );
 }
 
-function notReady(label: string) {
-  Alert.alert(label, 'Vamos a habilitarlo apenas conectemos tu cuenta.');
-}
-
 export default function AjustesScreen() {
+  const { signOut } = useAuth();
+  const { showAlert } = useAlertDialog();
   const [notifStatus, setNotifStatus] = useState<Notifications.PermissionStatus | null>(null);
 
   useEffect(() => {
     Notifications.getPermissionsAsync().then((result) => setNotifStatus(result.status));
   }, []);
+
+  const notReady = (label: string) => showAlert(label, 'Vamos a habilitarlo apenas conectemos tu cuenta.');
 
   const handleNotifications = async () => {
     if (notifStatus === 'granted') {
@@ -125,10 +127,7 @@ export default function AjustesScreen() {
     const result = await Notifications.requestPermissionsAsync();
     setNotifStatus(result.status);
     if (result.status !== 'granted') {
-      Alert.alert(
-        'Notificaciones desactivadas',
-        'Podés activarlas más tarde desde los ajustes del sistema.'
-      );
+      showAlert('Notificaciones desactivadas', 'Podés activarlas más tarde desde los ajustes del sistema.');
     }
   };
 
@@ -147,7 +146,7 @@ export default function AjustesScreen() {
           <SettingsRow
             label="Idioma"
             value="Español"
-            onPress={() => Alert.alert('Idioma', 'Por ahora Skope solo está disponible en Español.')}
+            onPress={() => showAlert('Idioma', 'Por ahora Skope solo está disponible en Español.')}
           />
         </SettingsSection>
 
@@ -182,16 +181,26 @@ export default function AjustesScreen() {
           <View className="h-px bg-neutral-200 dark:bg-neutral-800" />
           <SettingsRow
             label="Acerca de"
-            onPress={() =>
-              Alert.alert('Skope', `Versión ${Constants.expoConfig?.version ?? '1.0.0'}`)
-            }
+            onPress={() => showAlert('Skope', `Versión ${Constants.expoConfig?.version ?? '1.0.0'}`)}
           />
         </SettingsSection>
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
-          onPress={() => Alert.alert('Sin sesión activa', 'Todavía no hay un sistema de cuentas conectado.')}
+          onPress={() => {
+            showAlert('Cerrar sesión', '¿Seguro que querés salir?', [
+              { text: 'Cancelar', style: 'cancel' },
+              {
+                text: 'Cerrar sesión',
+                style: 'destructive',
+                onPress: () =>
+                  signOut().catch((error: any) =>
+                    showAlert('No se pudo cerrar sesión', error?.message ?? 'Intentá de nuevo.')
+                  ),
+              },
+            ]);
+          }}
           className="flex-row items-center justify-center gap-2 rounded-xl py-4 active:bg-status-pending/10">
           <Icon name="logout" color="#BA1A1A" size={20} />
           <Text className="text-base font-semibold text-status-pending">Cerrar sesión</Text>

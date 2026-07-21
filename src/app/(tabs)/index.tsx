@@ -1,4 +1,5 @@
 import type { CameraRef } from '@maplibre/maplibre-react-native';
+import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,35 +15,58 @@ import { FALLBACK_CENTER, ReportsMap } from '@/features/map/reports-map';
 import { searchPlaces, type PlaceSuggestion } from '@/features/location/geocode';
 import { useCurrentLocation } from '@/features/location/use-current-location';
 import { REPORT_CATEGORIES } from '@/features/reports/constants';
+import { formatDistance, formatRelativeDate } from '@/features/reports/format';
 import { STATUS_CONFIG } from '@/features/reports/status';
 import type { Report } from '@/features/reports/types';
 import { useReports } from '@/features/reports/use-reports';
+import { useVote } from '@/features/votes/use-vote';
 
 const FILTERS = ['Todos', ...REPORT_CATEGORIES] as const;
+
+function ReportThumbnail({ uri, size }: { uri?: string; size: 'sm' | 'lg' }) {
+  const className =
+    size === 'sm'
+      ? 'h-16 w-16 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-800'
+      : 'h-40 w-full items-center justify-center bg-neutral-100 dark:bg-neutral-800';
+  if (!uri) {
+    return (
+      <View className={className}>
+        <Icon name="image-not-supported" size={size === 'sm' ? 20 : 28} color="#A3A3A3" />
+      </View>
+    );
+  }
+  return (
+    <Image
+      source={{ uri }}
+      style={size === 'sm' ? { width: 64, height: 64, borderRadius: 12 } : { width: '100%', height: 160 }}
+      contentFit="cover"
+    />
+  );
+}
 
 function NearbyCard({ report }: { report: Report }) {
   return (
     <Card className="mr-3 w-64 flex-row gap-3 p-3">
-      <View className="h-16 w-16 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-800">
-        <Icon name="image-not-supported" size={20} color="#A3A3A3" />
-      </View>
+      <ReportThumbnail uri={report.fotosUrls[0]} size="sm" />
       <View className="flex-1 justify-center gap-1">
         <Text className="text-xs font-semibold text-status-pending">{report.categoria}</Text>
         <Text className="text-sm font-semibold text-black dark:text-white" numberOfLines={1}>
           {report.titulo}
         </Text>
-        <Text className="text-xs text-neutral-500 dark:text-neutral-400">{report.distancia}</Text>
+        <Text className="text-xs text-neutral-500 dark:text-neutral-400">
+          {formatDistance(report.distanciaM) ?? formatRelativeDate(report.creadoEn)}
+        </Text>
       </View>
     </Card>
   );
 }
 
 function FeedCard({ report }: { report: Report }) {
+  const vote = useVote();
+
   return (
     <Card className="mb-4 gap-3 overflow-hidden">
-      <View className="h-40 w-full items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-        <Icon name="image-not-supported" size={28} color="#A3A3A3" />
-      </View>
+      <ReportThumbnail uri={report.fotosUrls[0]} size="lg" />
       <View className="gap-2 p-4 pt-0">
         <StatusBadge {...STATUS_CONFIG[report.estado]} />
         <Text className="text-lg font-semibold text-black dark:text-white">{report.titulo}</Text>
@@ -52,23 +76,37 @@ function FeedCard({ report }: { report: Report }) {
         <View className="flex-row items-center gap-1">
           <Icon name="location-on" size={14} />
           <Text className="text-xs text-neutral-500 dark:text-neutral-400">
-            {report.ubicacion} • {report.distancia}
+            {[formatDistance(report.distanciaM), formatRelativeDate(report.creadoEn)]
+              .filter(Boolean)
+              .join(' • ')}
           </Text>
         </View>
         <View className="mt-1 flex-row gap-2">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Validar"
-            className="flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-status-resolved/10 py-3 active:opacity-80">
+            disabled={vote.isPending}
+            onPress={() =>
+              vote.mutate({ reporteId: report.id, tipoVoto: 'positivo', miVotoActual: report.miVoto })
+            }
+            className={`flex-1 flex-row items-center justify-center gap-2 rounded-xl py-3 active:opacity-80 ${
+              report.miVoto === 'positivo' ? 'bg-status-resolved/20' : 'bg-status-resolved/10'
+            }`}>
             <Icon name="check-circle" color="#006C49" size={18} />
             <Text className="text-sm font-semibold text-status-resolved">
-              Validar ({report.votos})
+              Validar ({report.votosPositivos})
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="No es real"
-            className="flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-status-pending/10 py-3 active:opacity-80">
+            disabled={vote.isPending}
+            onPress={() =>
+              vote.mutate({ reporteId: report.id, tipoVoto: 'negativo', miVotoActual: report.miVoto })
+            }
+            className={`flex-1 flex-row items-center justify-center gap-2 rounded-xl py-3 active:opacity-80 ${
+              report.miVoto === 'negativo' ? 'bg-status-pending/20' : 'bg-status-pending/10'
+            }`}>
             <Icon name="cancel" color="#BA1A1A" size={18} />
             <Text className="text-sm font-semibold text-status-pending">No es real</Text>
           </Pressable>
@@ -79,7 +117,6 @@ function FeedCard({ report }: { report: Report }) {
 }
 
 export default function MapScreen() {
-  const { data: reports = [] } = useReports();
   const [mode, setMode] = useState<'map' | 'feed'>('map');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('Todos');
   const [searchQuery, setSearchQuery] = useState('');
@@ -91,6 +128,9 @@ export default function MapScreen() {
   const cameraRef = useRef<CameraRef>(null);
   const { getCurrentLngLat, loading: locating } = useCurrentLocation();
 
+  // El feed prioriza reportes cercanos a mapCenter (PostGIS ordena por distancia server-side).
+  const { data: reports = [] } = useReports({ userLngLat: mapCenter, categoria: filter });
+
   // Centrar el mapa en el área del usuario en vez de un default fijo (México).
   // Primero la última posición conocida (instantánea) para no bloquear el primer
   // render del mapa esperando un fix GPS fresco — es solo para centrar, no para
@@ -98,10 +138,17 @@ export default function MapScreen() {
   // TODO(supabase): una vez haya perfil, preferir usuarios.ubicacion_referencia.
   useEffect(() => {
     (async () => {
-      const last = await Location.getLastKnownPositionAsync();
-      if (last) {
-        setMapCenter([last.coords.longitude, last.coords.latitude]);
-        return;
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const last = await Location.getLastKnownPositionAsync();
+          if (last) {
+            setMapCenter([last.coords.longitude, last.coords.latitude]);
+            return;
+          }
+        }
+      } catch {
+        // sin permiso todavía u otro problema leyendo la posición cacheada — seguimos al fallback de abajo.
       }
       const lngLat = await getCurrentLngLat();
       setMapCenter(lngLat ?? FALLBACK_CENTER);

@@ -1,16 +1,19 @@
 import * as Location from 'expo-location';
 import { useCallback, useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
+
+import { useAlertDialog } from '@/components/ui/alert-dialog';
 
 export function useCurrentLocation() {
   const [loading, setLoading] = useState(false);
+  const { showAlert } = useAlertDialog();
 
   const getCurrentLngLat = useCallback(async (): Promise<[number, number] | null> => {
     setLoading(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Falta el permiso de ubicación', 'Habilitalo desde los ajustes del sistema.', [
+        showAlert('Falta el permiso de ubicación', 'Habilitalo desde los ajustes del sistema.', [
           { text: 'Cancelar', style: 'cancel' },
           { text: 'Abrir ajustes', onPress: () => Linking.openSettings() },
         ]);
@@ -21,7 +24,7 @@ export function useCurrentLocation() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showAlert]);
 
   return { getCurrentLngLat, loading };
 }

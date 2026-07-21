@@ -1,4 +1,5 @@
 import { FlashList } from '@shopify/flash-list';
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,7 +9,9 @@ import { Chip } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TAB_BAR_CLEARANCE } from '@/components/ui/tab-bar';
-import { REPORT_CATEGORIES, type ReportCategory } from '@/features/reports/constants';
+import { useAuth } from '@/features/auth/auth-provider';
+import { REPORT_CATEGORIES } from '@/features/reports/constants';
+import { formatRelativeDate } from '@/features/reports/format';
 import { STATUS_CONFIG } from '@/features/reports/status';
 import type { Report } from '@/features/reports/types';
 import { useReports } from '@/features/reports/use-reports';
@@ -19,7 +22,11 @@ function ReportCard({ report }: { report: Report }) {
   return (
     <Card className="mb-4 gap-3 overflow-hidden">
       <View className="h-40 w-full items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-        <Icon name="image-not-supported" size={28} color="#A3A3A3" />
+        {report.fotosUrls[0] ? (
+          <Image source={{ uri: report.fotosUrls[0] }} style={{ width: '100%', height: 160 }} contentFit="cover" />
+        ) : (
+          <Icon name="image-not-supported" size={28} color="#A3A3A3" />
+        )}
       </View>
       <View className="gap-2 p-4 pt-0">
         <View className="flex-row items-start justify-between">
@@ -28,13 +35,15 @@ function ReportCard({ report }: { report: Report }) {
           </Text>
           <View className="ml-2 flex-row items-center gap-1">
             <Icon name="thumb-up" size={16} />
-            <Text className="text-sm text-neutral-500 dark:text-neutral-400">{report.votos}</Text>
+            <Text className="text-sm text-neutral-500 dark:text-neutral-400">
+              {report.votosPositivos}
+            </Text>
           </View>
         </View>
         <View className="flex-row items-center gap-2">
           <StatusBadge {...STATUS_CONFIG[report.estado]} />
           <Text className="text-xs text-neutral-500 dark:text-neutral-400">
-            {report.categoria} • {report.fecha}
+            {report.categoria} • {formatRelativeDate(report.creadoEn)}
           </Text>
         </View>
         <Text className="text-sm text-neutral-500 dark:text-neutral-400" numberOfLines={2}>
@@ -46,11 +55,9 @@ function ReportCard({ report }: { report: Report }) {
 }
 
 export default function MisReportesScreen() {
-  const { data: reports = [] } = useReports();
+  const { session } = useAuth();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('Todos');
-
-  const filtered =
-    filter === 'Todos' ? reports : reports.filter((r) => r.categoria === (filter as ReportCategory));
+  const { data: filtered = [] } = useReports({ creadorId: session?.user.id, categoria: filter });
 
   return (
     <SafeAreaView className="flex-1 bg-white dark:bg-neutral-950" edges={['top']}>
